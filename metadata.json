@@ -1,0 +1,6 @@
+{
+  "name": "Piket Keterlambatan SMKN 1 Murung Pudak",
+  "description": "Aplikasi pemindai wajah lokal untuk mencatat keterlambatan siswa SMKN 1 Murung Pudak ke Google Sheets dan mengirim notifikasi WhatsApp ke wali kelas.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
