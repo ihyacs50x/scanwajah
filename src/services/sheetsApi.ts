@@ -1,4 +1,5 @@
 import type {
+  AllSiswaRecord,
   LateLog,
   RawPostResponse,
   SheetsData,
@@ -125,6 +126,17 @@ function normalizeStudent(item: unknown): StudentRecord | null {
   return { nisn, nama, kelas, descriptor };
 }
 
+function normalizeAllSiswa(item: unknown): AllSiswaRecord | null {
+  if (!item || typeof item !== 'object') return null;
+  const obj = item as Record<string, unknown>;
+  const nisn = String(getField(obj, ['nisn', 'NISN']) ?? '').trim();
+  const nama = String(getField(obj, ['nama', 'nama_lengkap', 'Nama']) ?? '').trim();
+  const kelas = String(getField(obj, ['kelas', 'Kelas']) ?? '').trim();
+
+  if (!nama || !kelas) return null;
+  return { nisn, nama, kelas };
+}
+
 function normalizeLog(item: unknown, index: number): LateLog | null {
   if (!item || typeof item !== 'object') return null;
   const obj = item as Record<string, unknown>;
@@ -212,6 +224,7 @@ export async function fetchSheetsData(): Promise<SheetsData> {
   }
 
   const rawSiswa = Array.isArray(json.siswa) ? json.siswa : [];
+  const rawAllSiswa = Array.isArray(json.allSiswa) ? json.allSiswa : [];
   const rawLogs = Array.isArray(json.logs) ? json.logs : [];
   const rawWalas = json.walas ?? {};
 
@@ -219,13 +232,17 @@ export async function fetchSheetsData(): Promise<SheetsData> {
     .map((item) => normalizeStudent(item))
     .filter((item): item is StudentRecord => item !== null);
 
+  const allSiswa = rawAllSiswa
+    .map((item) => normalizeAllSiswa(item))
+    .filter((item): item is AllSiswaRecord => item !== null);
+
   const logs = rawLogs
     .map((item, idx) => normalizeLog(item, idx))
     .filter((item): item is LateLog => item !== null);
 
   const walas = normalizeWalas(rawWalas);
 
-  return { siswa, logs, walas };
+  return { siswa, allSiswa, logs, walas };
 }
 
 export async function postLogOnly(payload: {

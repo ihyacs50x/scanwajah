@@ -19,6 +19,7 @@ import {
   postRegisterAndLog,
 } from './services/sheetsApi';
 import type {
+  AllSiswaRecord,
   LateLog,
   PendingMatch,
   RawPostResponse,
@@ -77,6 +78,7 @@ function extractRecordMeta(
 
 export default function App() {
   const [siswa, setSiswa] = useState<StudentRecord[]>([]);
+  const [allSiswa, setAllSiswa] = useState<AllSiswaRecord[]>([]);
   const [logs, setLogs] = useState<LateLog[]>([]);
   const [walas, setWalas] = useState<WalasMap>({});
   const [dataLoading, setDataLoading] = useState(true);
@@ -87,18 +89,49 @@ export default function App() {
   const [capturedDescriptor, setCapturedDescriptor] = useState<number[] | null>(null);
   const [lastRecorded, setLastRecorded] = useState<RecordedNotification | null>(null);
 
-  // Unregistered student registration form
-  const [formNisn, setFormNisn] = useState('');
-  const [formNama, setFormNama] = useState('');
-  const [formKelas, setFormKelas] = useState('');
+  // Unregistered student registration form (berjenjang dari allSiswa)
+  const [selectedKelas, setSelectedKelas] = useState('');
+  const [selectedStudentKey, setSelectedStudentKey] = useState('');
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const todayLabel = useMemo(() => formatTodayIndonesian(), []);
-  const classOptions = useMemo(
-    () => Object.keys(walas).sort((a, b) => a.localeCompare(b, 'id')),
-    [walas]
+  const walasClassCount = useMemo(() => Object.keys(walas).length, [walas]);
+
+  const classOptionsFromAllSiswa = useMemo(() => {
+    const unique = new Set<string>();
+    for (const item of allSiswa) {
+      if (item.kelas) unique.add(item.kelas);
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [allSiswa]);
+
+  const filteredStudentsInClass = useMemo(() => {
+    if (!selectedKelas) return [];
+    return allSiswa
+      .filter((item) => item.kelas === selectedKelas)
+      .map((item, idx) => ({
+        ...item,
+        optionKey: item.nisn ? `${item.nisn}__${idx}` : `${item.nama}__${idx}`,
+      }))
+      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  }, [allSiswa, selectedKelas]);
+
+  const selectedStudent = useMemo(
+    () =>
+      filteredStudentsInClass.find((item) => item.optionKey === selectedStudentKey) ??
+      null,
+    [filteredStudentsInClass, selectedStudentKey]
   );
+
+  const duplicateNamesInClass = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of filteredStudentsInClass) {
+      const lower = item.nama.trim().toLowerCase();
+      counts.set(lower, (counts.get(lower) ?? 0) + 1);
+    }
+    return counts;
+  }, [filteredStudentsInClass]);
 
   const loadData = useCallback(async (silent = false): Promise<LateLog[] | null> => {
     if (!silent) {
@@ -108,6 +141,7 @@ export default function App() {
     try {
       const result = await fetchSheetsData();
       setSiswa(result.siswa);
+      setAllSiswa(result.allSiswa);
       setLogs(result.logs);
       setWalas(result.walas);
       setDataError(null);
@@ -216,6 +250,8 @@ export default function App() {
     setPhase('unregistered');
     setPendingMatch(null);
     setCapturedDescriptor(descriptor);
+    setSelectedKelas('');
+    setSelectedStudentKey('');
     setFormError(null);
   }, []);
 
@@ -223,8 +259,21 @@ export default function App() {
     setPhase('scanning');
     setPendingMatch(null);
     setCapturedDescriptor(null);
+    setSelectedKelas('');
+    setSelectedStudentKey('');
     setFormError(null);
   }, []);
+
+  const handleKelasChange = (nextKelas: string) => {
+    setSelectedKelas(nextKelas);
+    setSelectedStudentKey('');
+    setFormError(null);
+  };
+
+  const handleNamaChange = (nextKey: string) => {
+    setSelectedStudentKey(nextKey);
+    setFormError(null);
+  };
 
   const handleRegisterSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -233,12 +282,17 @@ export default function App() {
       return;
     }
 
-    const nisn = formNisn.trim();
-    const nama = formNama.trim();
-    const kelas = formKelas.trim();
+    if (!selectedKelas || !selectedStudent) {
+      setFormError('Mohon pilih Kelas dan Nama Lengkap siswa terlebih dahulu.');
+      return;
+    }
+
+    const nisn = selectedStudent.nisn.trim();
+    const nama = selectedStudent.nama.trim();
+    const kelas = selectedStudent.kelas.trim();
 
     if (!nisn || !nama || !kelas) {
-      setFormError('Mohon lengkapi NISN, Nama Lengkap, dan Kelas.');
+      setFormError('Data NISN siswa pada daftar allSiswa tidak lengkap.');
       return;
     }
 
@@ -288,9 +342,8 @@ export default function App() {
         mode: 'register',
       });
 
-      setFormNisn('');
-      setFormNama('');
-      setFormKelas('');
+      setSelectedKelas('');
+      setSelectedStudentKey('');
       setCapturedDescriptor(null);
       setPendingMatch({
         student: { nisn, nama, kelas, descriptor: capturedDescriptor },
@@ -474,6 +527,73 @@ export default function App() {
                 <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
                   <div>
                     <label
+                      htmlFor="select-kelas"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      Kelas
+                    </label>
+                    <select
+                      id="select-kelas"
+                      required
+                      value={selectedKelas}
+                      disabled={dataLoading || classOptionsFromAllSiswa.length === 0}
+                      onChange={(e) => handleKelasChange(e.target.value)}
+                      className="w-full px-3 min-h-[44px] text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a5f] focus:border-[#1e3a5f] disabled:bg-slate-100 disabled:text-slate-500"
+                    >
+                      <option value="">
+                        {dataLoading
+                          ? 'Memuat daftar kelas...'
+                          : classOptionsFromAllSiswa.length === 0
+                            ? 'Daftar kelas belum tersedia'
+                            : 'Pilih kelas'}
+                      </option>
+                      {classOptionsFromAllSiswa.map((kelasName) => (
+                        <option key={kelasName} value={kelasName}>
+                          {kelasName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="select-nama"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      Nama Lengkap
+                    </label>
+                    <select
+                      id="select-nama"
+                      required
+                      value={selectedStudentKey}
+                      disabled={!selectedKelas || filteredStudentsInClass.length === 0}
+                      onChange={(e) => handleNamaChange(e.target.value)}
+                      className="w-full px-3 min-h-[44px] text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a5f] focus:border-[#1e3a5f] disabled:bg-slate-100 disabled:text-slate-500"
+                    >
+                      <option value="">
+                        {!selectedKelas
+                          ? 'Pilih kelas terlebih dahulu'
+                          : filteredStudentsInClass.length === 0
+                            ? 'Tidak ada siswa di kelas ini'
+                            : 'Pilih nama siswa'}
+                      </option>
+                      {filteredStudentsInClass.map((item) => {
+                        const isDuplicate =
+                          (duplicateNamesInClass.get(item.nama.trim().toLowerCase()) ??
+                            0) > 1;
+                        return (
+                          <option key={item.optionKey} value={item.optionKey}>
+                            {isDuplicate && item.nisn
+                              ? `${item.nama} (${item.nisn})`
+                              : item.nama}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
                       htmlFor="input-nisn"
                       className="block text-xs font-medium text-slate-700 mb-1"
                     >
@@ -482,56 +602,18 @@ export default function App() {
                     <input
                       id="input-nisn"
                       type="text"
-                      inputMode="numeric"
-                      required
-                      value={formNisn}
-                      onChange={(e) => setFormNisn(e.target.value)}
-                      placeholder="Masukkan NISN siswa"
-                      className="w-full px-3 min-h-[44px] text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a5f] focus:border-[#1e3a5f]"
+                      readOnly
+                      value={selectedStudent?.nisn ?? ''}
+                      placeholder="Terisi otomatis setelah memilih nama"
+                      className="w-full px-3 min-h-[44px] text-sm font-mono tabular-nums bg-slate-50 text-slate-700 border border-slate-300 rounded-lg focus:outline-none cursor-default"
                     />
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="input-nama"
-                      className="block text-xs font-medium text-slate-700 mb-1"
-                    >
-                      Nama Lengkap
-                    </label>
-                    <input
-                      id="input-nama"
-                      type="text"
-                      required
-                      value={formNama}
-                      onChange={(e) => setFormNama(e.target.value)}
-                      placeholder="Masukkan nama lengkap siswa"
-                      className="w-full px-3 min-h-[44px] text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a5f] focus:border-[#1e3a5f]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="input-kelas"
-                      className="block text-xs font-medium text-slate-700 mb-1"
-                    >
-                      Kelas
-                    </label>
-                    <input
-                      id="input-kelas"
-                      type="text"
-                      list="daftar-kelas-walas"
-                      required
-                      value={formKelas}
-                      onChange={(e) => setFormKelas(e.target.value)}
-                      placeholder="Contoh: X TJKT 1"
-                      className="w-full px-3 min-h-[44px] text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a5f] focus:border-[#1e3a5f]"
-                    />
-                    <datalist id="daftar-kelas-walas">
-                      {classOptions.map((kelasName) => (
-                        <option key={kelasName} value={kelasName} />
-                      ))}
-                    </datalist>
-                  </div>
+                  {!dataLoading && classOptionsFromAllSiswa.length === 0 && (
+                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                      Data daftar siswa (<span className="font-mono">allSiswa</span>) belum tersedia dari Google Sheets. Tekan tombol Muat Ulang di tabel bawah untuk mencoba kembali.
+                    </p>
+                  )}
 
                   {formError && (
                     <p
@@ -545,8 +627,8 @@ export default function App() {
                   <div className="space-y-2 pt-1">
                     <button
                       type="submit"
-                      disabled={formSubmitting}
-                      className="w-full inline-flex items-center justify-center gap-2 px-4 min-h-[46px] text-sm font-semibold text-white bg-[#1e3a5f] rounded-lg hover:bg-[#162d4a] disabled:opacity-60 transition-colors cursor-pointer"
+                      disabled={formSubmitting || !selectedStudent || !selectedStudent.nisn}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 min-h-[46px] text-sm font-semibold text-white bg-[#1e3a5f] rounded-lg hover:bg-[#162d4a] disabled:opacity-60 transition-colors cursor-pointer disabled:cursor-not-allowed"
                     >
                       {formSubmitting ? (
                         <>
@@ -583,7 +665,7 @@ export default function App() {
                 <p className="text-xs text-slate-500 mt-3 pt-3 border-t border-slate-100 tabular-nums">
                   {dataLoading
                     ? 'Menghubungkan ke Google Sheets...'
-                    : `${siswa.length} siswa terdaftar · ${classOptions.length} wali kelas`}
+                    : `${siswa.length} wajah terdaftar · ${walasClassCount} wali kelas`}
                 </p>
               </section>
             )}

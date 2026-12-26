@@ -1,3 +1,9 @@
+export interface AllSiswaRecord {
+  nisn: string;
+  nama: string;
+  kelas: string;
+}
+
 export interface StudentRecord {
   nisn: string;
   nama: string;
@@ -23,6 +29,7 @@ export type WalasMap = Record<string, WalasInfo>;
 
 export interface SheetsData {
   siswa: StudentRecord[];
+  allSiswa: AllSiswaRecord[];
   logs: LateLog[];
   walas: WalasMap;
 }
