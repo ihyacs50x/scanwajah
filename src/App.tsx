@@ -2,12 +2,14 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   AlertCircle,
+  HelpCircle,
   Loader2,
   MessageCircle,
   RotateCcw,
   UserPlus,
 } from 'lucide-react';
 import { CameraScanner, type ScannerPhase } from './components/CameraScanner';
+import { GuidedTour, type TourStep } from './components/GuidedTour';
 import { LateLogsTable } from './components/LateLogsTable';
 import {
   buildWhatsAppUrl,
@@ -27,6 +29,46 @@ import type {
   StudentRecord,
   WalasMap,
 } from './types';
+
+const TOUR_STEPS: TourStep[] = [
+  {
+    id: 'kamera',
+    target: '[data-tour="kamera-scan"]',
+    title: 'Kamera Scan Wajah Real-time',
+    description:
+      'Tekan Aktifkan Kamera untuk mulai memindai wajah siswa yang terlambat secara langsung di peramban tanpa API Key. Gunakan tombol Depan atau Belakang untuk memilih kamera HP maupun webcam laptop.',
+    note: 'Pastikan wajah siswa menghadap lurus ke kamera dengan pencahayaan yang cukup.',
+  },
+  {
+    id: 'hasil',
+    target: '[data-tour="hasil-dan-daftar"]',
+    title: 'Hasil Scan & Pendaftaran Wajah Baru',
+    description:
+      'Jika wajah cocok dengan database, data siswa muncul dan keterlambatan otomatis tercatat. Jika belum terdaftar, pilih Kelas lalu Nama Lengkap dari dropdown — kolom NISN terisi otomatis — lalu klik Daftarkan Wajah & Catat Terlambat.',
+  },
+  {
+    id: 'wa',
+    target: '[data-tour="notif-wa"]',
+    title: 'Notifikasi WhatsApp Wali Kelas',
+    description:
+      'Setelah keterlambatan berhasil tercatat, tombol hijau Kirim WA ke Wali Kelas akan muncul di panel ini. Klik tombol tersebut untuk membuka pesan otomatis berisi identitas siswa, jam terlambat (WITA), dan hitungan keterlambatan.',
+    note: 'Nomor tujuan diambil otomatis dari data wali kelas sesuai kelas siswa di Google Sheets.',
+  },
+  {
+    id: 'tabel',
+    target: '[data-tour="tabel-terlambat"]',
+    title: 'Daftar Terlambat Hari Ini',
+    description:
+      'Seluruh riwayat keterlambatan hari ini ditampilkan di tabel ini beserta tombol Kirim Ulang WA pada setiap baris. Gunakan tombol Muat Ulang kapan saja untuk menyinkronkan data terbaru dari Google Sheets.',
+  },
+  {
+    id: 'panduan',
+    target: '[data-tour="tombol-panduan"]',
+    title: 'Buka Kembali Panduan',
+    description:
+      'Tekan tombol Panduan ini kapan saja apabila membutuhkan petunjuk penggunaan kembali saat bertugas piket harian.',
+  },
+];
 
 function extractRecordMeta(
   res: RawPostResponse,
@@ -94,6 +136,7 @@ export default function App() {
   const [selectedStudentKey, setSelectedStudentKey] = useState('');
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
 
   const todayLabel = useMemo(() => formatTodayIndonesian(), []);
   const walasClassCount = useMemo(() => Object.keys(walas).length, [walas]);
@@ -385,8 +428,19 @@ export default function App() {
               Piket SMKN 1 Murung Pudak
             </h1>
           </div>
-          <div className="text-xs text-slate-600 whitespace-nowrap shrink-0">
-            {todayLabel}
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="hidden sm:inline text-xs text-slate-600 whitespace-nowrap">
+              {todayLabel}
+            </span>
+            <button
+              type="button"
+              data-tour="tombol-panduan"
+              onClick={() => setTourOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 min-h-[38px] text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 active:bg-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4 shrink-0" />
+              <span>Panduan</span>
+            </button>
           </div>
         </div>
       </header>
@@ -395,14 +449,16 @@ export default function App() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Bagian 1: Kamera Scan Wajah Real-time */}
           <div className="lg:col-span-7 space-y-4">
-            <CameraScanner
-              students={siswa}
-              phase={phase}
-              matchedLabel={pendingMatch?.student.nama ?? null}
-              onFaceMatched={handleFaceMatched}
-              onFaceUnregistered={handleFaceUnregistered}
-              onResumeScan={handleResumeScan}
-            />
+            <div data-tour="kamera-scan">
+              <CameraScanner
+                students={siswa}
+                phase={phase}
+                matchedLabel={pendingMatch?.student.nama ?? null}
+                onFaceMatched={handleFaceMatched}
+                onFaceUnregistered={handleFaceUnregistered}
+                onResumeScan={handleResumeScan}
+              />
+            </div>
 
             {dataError && !dataLoading && (
               <div
@@ -417,6 +473,7 @@ export default function App() {
 
           {/* Panel Hasil Scan / Form Pendaftaran & Bagian 2: Notifikasi WA */}
           <div className="lg:col-span-5 space-y-4">
+            <div data-tour="hasil-dan-daftar">
             {phase === 'matched' && pendingMatch && (
               <section
                 aria-live="polite"
@@ -670,9 +727,12 @@ export default function App() {
               </section>
             )}
 
+            </div>
+
             {/* Bagian 2: Tombol Kirim Notifikasi Wali Kelas */}
             {lastRecorded && (
               <section
+                data-tour="notif-wa"
                 aria-labelledby="heading-wa"
                 className="bg-white border border-green-200 rounded-xl p-5 space-y-3.5"
               >
@@ -715,14 +775,22 @@ export default function App() {
         </div>
 
         {/* Bagian 3: Tabel Daftar Terlambat Hari Ini */}
-        <LateLogsTable
-          logs={logs}
-          walas={walas}
-          loading={dataLoading}
-          error={dataError}
-          onRetry={() => void loadData(false)}
-        />
+        <div data-tour="tabel-terlambat">
+          <LateLogsTable
+            logs={logs}
+            walas={walas}
+            loading={dataLoading}
+            error={dataError}
+            onRetry={() => void loadData(false)}
+          />
+        </div>
       </main>
+
+      <GuidedTour
+        steps={TOUR_STEPS}
+        open={tourOpen}
+        onClose={() => setTourOpen(false)}
+      />
     </div>
   );
 }
